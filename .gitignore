@@ -1,0 +1,10 @@
+# STM32CubeIDE build output
+Debug/
+Release/
+
+# CubeMX temp
+mx.scratch
+
+# IDE local settings
+*.launch.bak
+.metadata/
