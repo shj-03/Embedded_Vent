@@ -8,3 +8,10 @@ mx.scratch
 # IDE local settings
 *.launch.bak
 .metadata/
+
+# AI handoff notes (local only)
+HANDOFF.md
+
+# PlatformIO
+.pio/
+.vscode/

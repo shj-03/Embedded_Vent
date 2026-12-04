@@ -38,7 +38,8 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
+#define ADC_DMA_BUF_LEN   2U
+#define ADC_AVG_WINDOW    16U
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -49,7 +50,14 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
+static uint16_t adc_dma_buf[ADC_DMA_BUF_LEN];
+static uint16_t adc_ring[ADC_AVG_WINDOW];
+static uint32_t adc_ring_sum = 0;
+static uint8_t  adc_ring_idx = 0;
 
+volatile uint16_t adc_raw_latest = 0;
+volatile uint16_t adc_avg_val = 0;
+volatile uint32_t adc_sample_cnt = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -106,6 +114,20 @@ int main(void)
   /* USER CODE BEGIN 2 */
   printf("\r\n[Embedded_Vent] Boot OK\r\n");
 
+  /* ADC1 보정 (실보드 오차 보정, 시뮬레이터 호환을 위해 반환값 무시) */
+  (void)HAL_ADCEx_Calibration_Start(&hadc1);
+
+  /* ADC1 + DMA1 Ch1 순환 버퍼 시작 (TIM3 TRGO 대기) */
+  if (HAL_ADC_Start_DMA(&hadc1, (uint32_t *)adc_dma_buf, ADC_DMA_BUF_LEN) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /* TIM3 시작 -> 1 kHz (1 ms 주기) Update TRGO 발생 */
+  if (HAL_TIM_Base_Start(&htim3) != HAL_OK)
+  {
+    Error_Handler();
+  }
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -116,7 +138,13 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
     HAL_IWDG_Refresh(&hiwdg);
-    printf("alive %lu\r\n", HAL_GetTick());
+
+    uint16_t raw = adc_raw_latest;
+    uint16_t avg = adc_avg_val;
+    uint32_t cnt = adc_sample_cnt;
+    uint32_t mv  = ((uint32_t)avg * 3300UL) / 4095UL;
+
+    printf("[ADC] cnt=%lu | raw=%4u | avg=%4u (%4lu mV)\r\n", cnt, raw, avg, mv);
     HAL_Delay(500);
   }
   /* USER CODE END 3 */
@@ -170,7 +198,37 @@ void SystemClock_Config(void)
 }
 
 /* USER CODE BEGIN 4 */
+static void ADC_ProcessSample(uint16_t sample)
+{
+  /* 샘플링(변환+DMA 완료) 시점마다 PA5(LD2) 토글 -> 에지 간격 1 ms (500 Hz 구형파) */
+  HAL_GPIO_TogglePin(LD2_GPIO_Port, LD2_Pin);
 
+  adc_raw_latest = sample;
+
+  adc_ring_sum -= adc_ring[adc_ring_idx];
+  adc_ring[adc_ring_idx] = sample;
+  adc_ring_sum += sample;
+  adc_ring_idx = (uint8_t)((adc_ring_idx + 1U) % ADC_AVG_WINDOW);
+
+  adc_avg_val = (uint16_t)(adc_ring_sum / ADC_AVG_WINDOW);
+  adc_sample_cnt++;
+}
+
+void HAL_ADC_ConvHalfCpltCallback(ADC_HandleTypeDef *hadc)
+{
+  if (hadc->Instance == ADC1)
+  {
+    ADC_ProcessSample(adc_dma_buf[0]);
+  }
+}
+
+void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
+{
+  if (hadc->Instance == ADC1)
+  {
+    ADC_ProcessSample(adc_dma_buf[1]);
+  }
+}
 /* USER CODE END 4 */
 
 /**
