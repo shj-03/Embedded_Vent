@@ -41,6 +41,8 @@
 #define ADC_DMA_BUF_LEN    2U
 #define ADC_AVG_WINDOW     16U
 #define PWM_PERIOD_COUNTS  3600U  /* TIM1 ARR(3599) + 1 -> 72MHz / 3600 = 20kHz */
+#define LED_PWM_PERIOD_MS  16U    /* 1kHz / 16 = 62.5Hz 소프트웨어 PWM (LD2 밝기 제어) */
+#define STAT_PRINT_MS      500U   /* UART 상태 출력 주기 (ms) */
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -55,10 +57,14 @@ static uint16_t adc_dma_buf[ADC_DMA_BUF_LEN];
 static uint16_t adc_ring[ADC_AVG_WINDOW];
 static uint32_t adc_ring_sum = 0;
 static uint8_t  adc_ring_idx = 0;
+static uint8_t  led_pwm_tick = 0;
+static uint32_t last_btn_tick = 0;
 
 volatile uint16_t adc_raw_latest = 0;
 volatile uint16_t adc_avg_val = 0;
 volatile uint32_t adc_sample_cnt = 0;
+volatile uint8_t  pa5_sampling_toggle_mode = 0; /* 0: LD2 PWM 밝기 모드, 1: 1kHz 샘플링 토글 측정 모드 */
+volatile uint8_t  pa5_mode_changed = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -114,9 +120,18 @@ int main(void)
   MX_TIM1_Init();
   /* USER CODE BEGIN 2 */
   printf("\r\n[Embedded_Vent] Boot OK\r\n");
+  printf("[INFO] PA5(LD2): PWM Brightness Mode (Press B1 button to toggle 1kHz Sampling Mode)\r\n");
 
   /* ADC1 보정 (실보드 오차 보정, 시뮬레이터 호환을 위해 반환값 무시) */
   (void)HAL_ADCEx_Calibration_Start(&hadc1);
+
+  /* TIM1 CH1(PA8 / D7) 20 kHz PWM 시작 (OC1 Preload 활성화, BDTR.MOE 자동 활성화) */
+  __HAL_TIM_ENABLE_OCxPRELOAD(&htim1, TIM_CHANNEL_1);
+  __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, 0U);
+  if (HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1) != HAL_OK)
+  {
+    Error_Handler();
+  }
 
   /* ADC1 + DMA1 Ch1 순환 버퍼 시작 (TIM3 TRGO 대기) */
   if (HAL_ADC_Start_DMA(&hadc1, (uint32_t *)adc_dma_buf, ADC_DMA_BUF_LEN) != HAL_OK)
@@ -130,12 +145,7 @@ int main(void)
     Error_Handler();
   }
 
-  /* TIM1 CH1(PA8 / D7) 20 kHz PWM 시작 (초기 테스트 듀티 50%: CCR1 = 1800, BDTR.MOE 자동 활성화) */
-  __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, PWM_PERIOD_COUNTS / 2U);
-  if (HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1) != HAL_OK)
-  {
-    Error_Handler();
-  }
+  uint32_t last_stat_tick = HAL_GetTick();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -147,15 +157,29 @@ int main(void)
     /* USER CODE BEGIN 3 */
     HAL_IWDG_Refresh(&hiwdg);
 
-    uint16_t avg  = adc_avg_val;
-    uint32_t cnt  = adc_sample_cnt;
-    uint32_t mv   = ((uint32_t)avg * 3300UL) / 4095UL;
-    uint32_t ccr1 = __HAL_TIM_GET_COMPARE(&htim1, TIM_CHANNEL_1);
-    uint32_t duty = (ccr1 * 100UL) / PWM_PERIOD_COUNTS;
+    if (pa5_mode_changed != 0U)
+    {
+      pa5_mode_changed = 0U;
+      printf("[MODE] PA5(LD2) -> %s\r\n",
+             (pa5_sampling_toggle_mode != 0U) ? "1kHz Sampling Toggle (AD2 Measure)" : "PWM Brightness");
+    }
 
-    printf("[STAT] cnt=%lu | ADC=%4u (%4lu mV) | PWM=%3lu%% (CCR1=%4lu)\r\n",
-           cnt, avg, mv, duty, ccr1);
-    HAL_Delay(500);
+    uint32_t now = HAL_GetTick();
+    if ((now - last_stat_tick) >= STAT_PRINT_MS)
+    {
+      last_stat_tick = now;
+
+      uint16_t avg  = adc_avg_val;
+      uint32_t cnt  = adc_sample_cnt;
+      uint32_t mv   = ((uint32_t)avg * 3300UL) / 4095UL;
+      uint32_t ccr1 = __HAL_TIM_GET_COMPARE(&htim1, TIM_CHANNEL_1);
+      uint32_t duty = (ccr1 * 100UL + (PWM_PERIOD_COUNTS / 2UL)) / PWM_PERIOD_COUNTS;
+
+      printf("[STAT] cnt=%lu | ADC=%4u (%4lu mV) | PWM=%3lu%% (CCR1=%4lu)\r\n",
+             cnt, avg, mv, duty, ccr1);
+    }
+
+    HAL_Delay(50);
   }
   /* USER CODE END 3 */
 }
@@ -210,9 +234,6 @@ void SystemClock_Config(void)
 /* USER CODE BEGIN 4 */
 static void ADC_ProcessSample(uint16_t sample)
 {
-  /* 샘플링(변환+DMA 완료) 시점마다 PA5(LD2) 토글 -> 에지 간격 1 ms (500 Hz 구형파) */
-  HAL_GPIO_TogglePin(LD2_GPIO_Port, LD2_Pin);
-
   adc_raw_latest = sample;
 
   adc_ring_sum -= adc_ring[adc_ring_idx];
@@ -220,8 +241,30 @@ static void ADC_ProcessSample(uint16_t sample)
   adc_ring_sum += sample;
   adc_ring_idx = (uint8_t)((adc_ring_idx + 1U) % ADC_AVG_WINDOW);
 
-  adc_avg_val = (uint16_t)(adc_ring_sum / ADC_AVG_WINDOW);
+  uint16_t avg = (uint16_t)(adc_ring_sum / ADC_AVG_WINDOW);
+  adc_avg_val = avg;
   adc_sample_cnt++;
+
+  /* ADC 이동평균(0~4095) -> TIM1 CH1 PWM 듀티(0~100%, CCR1 0~3600) 실시간 반영 */
+  uint32_t ccr1 = ((uint32_t)avg * PWM_PERIOD_COUNTS + 2047UL) / 4095UL;
+  if (ccr1 > PWM_PERIOD_COUNTS)
+  {
+    ccr1 = PWM_PERIOD_COUNTS;
+  }
+  __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, ccr1);
+
+  /* PA5(LD2): 기본은 PWM 듀티 비례 밝기 제어, B1 전환 시 1kHz 샘플링 토글(에지 간격 1ms) 출력 */
+  if (pa5_sampling_toggle_mode != 0U)
+  {
+    HAL_GPIO_TogglePin(LD2_GPIO_Port, LD2_Pin);
+  }
+  else
+  {
+    uint8_t led_on_ticks = (uint8_t)(((uint32_t)ccr1 * LED_PWM_PERIOD_MS + (PWM_PERIOD_COUNTS / 2U)) / PWM_PERIOD_COUNTS);
+    HAL_GPIO_WritePin(LD2_GPIO_Port, LD2_Pin,
+                      (led_pwm_tick < led_on_ticks) ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    led_pwm_tick = (uint8_t)((led_pwm_tick + 1U) % LED_PWM_PERIOD_MS);
+  }
 }
 
 void HAL_ADC_ConvHalfCpltCallback(ADC_HandleTypeDef *hadc)
@@ -237,6 +280,21 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
   if (hadc->Instance == ADC1)
   {
     ADC_ProcessSample(adc_dma_buf[1]);
+  }
+}
+
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+  if (GPIO_Pin == B1_Pin)
+  {
+    uint32_t now = HAL_GetTick();
+    if ((now - last_btn_tick) >= 200U)
+    {
+      last_btn_tick = now;
+      pa5_sampling_toggle_mode = (uint8_t)(!pa5_sampling_toggle_mode);
+      led_pwm_tick = 0U;
+      pa5_mode_changed = 1U;
+    }
   }
 }
 /* USER CODE END 4 */
