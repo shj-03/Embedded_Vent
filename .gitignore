@@ -15,3 +15,8 @@ HANDOFF.md
 # PlatformIO
 .pio/
 .vscode/
+
+# Proteus backups & local workspace state
+Project Backups/
+*.pdsbak
+*.workspace
