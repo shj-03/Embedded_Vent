@@ -38,8 +38,9 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define ADC_DMA_BUF_LEN   2U
-#define ADC_AVG_WINDOW    16U
+#define ADC_DMA_BUF_LEN    2U
+#define ADC_AVG_WINDOW     16U
+#define PWM_PERIOD_COUNTS  3600U  /* TIM1 ARR(3599) + 1 -> 72MHz / 3600 = 20kHz */
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -128,6 +129,13 @@ int main(void)
   {
     Error_Handler();
   }
+
+  /* TIM1 CH1(PA8 / D7) 20 kHz PWM 시작 (초기 테스트 듀티 50%: CCR1 = 1800, BDTR.MOE 자동 활성화) */
+  __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, PWM_PERIOD_COUNTS / 2U);
+  if (HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1) != HAL_OK)
+  {
+    Error_Handler();
+  }
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -139,12 +147,14 @@ int main(void)
     /* USER CODE BEGIN 3 */
     HAL_IWDG_Refresh(&hiwdg);
 
-    uint16_t raw = adc_raw_latest;
-    uint16_t avg = adc_avg_val;
-    uint32_t cnt = adc_sample_cnt;
-    uint32_t mv  = ((uint32_t)avg * 3300UL) / 4095UL;
+    uint16_t avg  = adc_avg_val;
+    uint32_t cnt  = adc_sample_cnt;
+    uint32_t mv   = ((uint32_t)avg * 3300UL) / 4095UL;
+    uint32_t ccr1 = __HAL_TIM_GET_COMPARE(&htim1, TIM_CHANNEL_1);
+    uint32_t duty = (ccr1 * 100UL) / PWM_PERIOD_COUNTS;
 
-    printf("[ADC] cnt=%lu | raw=%4u | avg=%4u (%4lu mV)\r\n", cnt, raw, avg, mv);
+    printf("[STAT] cnt=%lu | ADC=%4u (%4lu mV) | PWM=%3lu%% (CCR1=%4lu)\r\n",
+           cnt, avg, mv, duty, ccr1);
     HAL_Delay(500);
   }
   /* USER CODE END 3 */
