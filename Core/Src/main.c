@@ -65,6 +65,8 @@ volatile uint16_t adc_avg_val = 0;
 volatile uint32_t adc_sample_cnt = 0;
 volatile uint8_t  pa5_sampling_toggle_mode = 0; /* 0: LD2 PWM 밝기 모드, 1: 1kHz 샘플링 토글 측정 모드 */
 volatile uint8_t  pa5_mode_changed = 0;
+static uint8_t    uart_rx_byte = 0;
+volatile uint8_t  iwdg_hang_request = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -119,8 +121,22 @@ int main(void)
   MX_USART2_UART_Init();
   MX_TIM1_Init();
   /* USER CODE BEGIN 2 */
+  uint8_t is_iwdg_reset = (__HAL_RCC_GET_FLAG(RCC_FLAG_IWDGRST) != RESET) ? 1U : 0U;
+  __HAL_RCC_CLEAR_RESET_FLAGS();
+
   printf("\r\n[Embedded_Vent] Boot OK\r\n");
-  printf("[INFO] PA5(LD2): PWM Brightness Mode (Press B1 button to toggle 1kHz Sampling Mode)\r\n");
+  if (is_iwdg_reset != 0U)
+  {
+    printf("[IWDG] Watchdog reset detected! System recovered.\r\n");
+  }
+  else
+  {
+    printf("[IWDG] Normal boot.\r\n");
+  }
+  printf("[INFO] Commands: 's'=IWDG Hang Test, 'm' or B1=Toggle PA5 Mode\r\n");
+
+  /* USART2 1바이트 수신 인터럽트 시작 ('h': 워치독 테스트, 'm': PA5 모드 전환) */
+  (void)HAL_UART_Receive_IT(&huart2, &uart_rx_byte, 1U);
 
   /* ADC1 보정 (실보드 오차 보정, 시뮬레이터 호환을 위해 반환값 무시) */
   (void)HAL_ADCEx_Calibration_Start(&hadc1);
@@ -156,6 +172,20 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
     HAL_IWDG_Refresh(&hiwdg);
+
+    if (iwdg_hang_request != 0U)
+    {
+      iwdg_hang_request = 0U;
+      printf("[IWDG] Simulating system hang... Expect reset in ~1.0 s\r\n");
+
+      /* 정확한 1주기(~1.0s) 실측을 위해 직전에 1회 refresh 후 PA5 HIGH 고정 + 무한루프 진입 */
+      HAL_IWDG_Refresh(&hiwdg);
+      __disable_irq();
+      HAL_GPIO_WritePin(LD2_GPIO_Port, LD2_Pin, GPIO_PIN_SET);
+      while (1)
+      {
+      }
+    }
 
     if (pa5_mode_changed != 0U)
     {
@@ -295,6 +325,33 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
       led_pwm_tick = 0U;
       pa5_mode_changed = 1U;
     }
+  }
+}
+
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
+{
+  if (huart->Instance == USART2)
+  {
+    if ((uart_rx_byte == 's') || (uart_rx_byte == 'S'))
+    {
+      iwdg_hang_request = 1U;
+    }
+    else if ((uart_rx_byte == 'm') || (uart_rx_byte == 'M'))
+    {
+      pa5_sampling_toggle_mode = (uint8_t)(!pa5_sampling_toggle_mode);
+      led_pwm_tick = 0U;
+      pa5_mode_changed = 1U;
+    }
+    (void)HAL_UART_Receive_IT(&huart2, &uart_rx_byte, 1U);
+  }
+}
+
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
+{
+  if (huart->Instance == USART2)
+  {
+    __HAL_UART_CLEAR_OREFLAG(huart);
+    (void)HAL_UART_Receive_IT(&huart2, &uart_rx_byte, 1U);
   }
 }
 /* USER CODE END 4 */
