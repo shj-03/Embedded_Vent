@@ -82,7 +82,13 @@ void HAL_UART_MspInit(UART_HandleTypeDef* uartHandle)
     HAL_NVIC_SetPriority(USART2_IRQn, 0, 0);
     HAL_NVIC_EnableIRQ(USART2_IRQn);
   /* USER CODE BEGIN USART2_MspInit 1 */
+    /* STM32F103 RM0008 Table 24: USART2_RX(PA3)는 Input pull-up으로 설정 (Proteus TXD 핀 충돌 방지) */
+    GPIO_InitStruct.Pin = USART_RX_Pin;
+    GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+    GPIO_InitStruct.Pull = GPIO_PULLUP;
+    HAL_GPIO_Init(USART_RX_GPIO_Port, &GPIO_InitStruct);
 
+    HAL_NVIC_SetPriority(USART2_IRQn, 2, 0);
   /* USER CODE END USART2_MspInit 1 */
   }
 }

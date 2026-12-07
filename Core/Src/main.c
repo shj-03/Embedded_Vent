@@ -64,7 +64,7 @@ volatile uint16_t adc_raw_latest = 0;
 volatile uint16_t adc_avg_val = 0;
 volatile uint32_t adc_sample_cnt = 0;
 volatile uint8_t  pa5_sampling_toggle_mode = 0; /* 0: LD2 PWM 밝기 모드, 1: 1kHz 샘플링 토글 측정 모드 */
-volatile uint8_t  pa5_mode_changed = 0;
+volatile uint8_t  pa5_mode_toggle_req = 0;
 static uint8_t    uart_rx_byte = 0;
 volatile uint8_t  iwdg_hang_request = 0;
 /* USER CODE END PV */
@@ -162,6 +162,7 @@ int main(void)
   }
 
   uint32_t last_stat_tick = HAL_GetTick();
+  GPIO_PinState prev_b1_state = HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin);
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -187,14 +188,27 @@ int main(void)
       }
     }
 
-    if (pa5_mode_changed != 0U)
+    GPIO_PinState curr_b1_state = HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin);
+    if ((prev_b1_state == GPIO_PIN_RESET) && (curr_b1_state == GPIO_PIN_SET))
     {
-      pa5_mode_changed = 0U;
-      printf("[MODE] PA5(LD2) -> %s\r\n",
-             (pa5_sampling_toggle_mode != 0U) ? "1kHz Sampling Toggle (AD2 Measure)" : "PWM Brightness");
+      pa5_mode_toggle_req = 1U;
     }
+    prev_b1_state = curr_b1_state;
 
     uint32_t now = HAL_GetTick();
+    if (pa5_mode_toggle_req != 0U)
+    {
+      pa5_mode_toggle_req = 0U;
+      if ((now - last_btn_tick) >= 200U)
+      {
+        last_btn_tick = now;
+        pa5_sampling_toggle_mode = (uint8_t)(!pa5_sampling_toggle_mode);
+        led_pwm_tick = 0U;
+        printf("[MODE] PA5(LD2) -> %s\r\n",
+               (pa5_sampling_toggle_mode != 0U) ? "1kHz Sampling Toggle (AD2 Measure)" : "PWM Brightness");
+      }
+    }
+
     if ((now - last_stat_tick) >= STAT_PRINT_MS)
     {
       last_stat_tick = now;
@@ -317,14 +331,7 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {
   if (GPIO_Pin == B1_Pin)
   {
-    uint32_t now = HAL_GetTick();
-    if ((now - last_btn_tick) >= 200U)
-    {
-      last_btn_tick = now;
-      pa5_sampling_toggle_mode = (uint8_t)(!pa5_sampling_toggle_mode);
-      led_pwm_tick = 0U;
-      pa5_mode_changed = 1U;
-    }
+    pa5_mode_toggle_req = 1U;
   }
 }
 
@@ -338,9 +345,7 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
     }
     else if ((uart_rx_byte == 'm') || (uart_rx_byte == 'M'))
     {
-      pa5_sampling_toggle_mode = (uint8_t)(!pa5_sampling_toggle_mode);
-      led_pwm_tick = 0U;
-      pa5_mode_changed = 1U;
+      pa5_mode_toggle_req = 1U;
     }
     (void)HAL_UART_Receive_IT(&huart2, &uart_rx_byte, 1U);
   }
