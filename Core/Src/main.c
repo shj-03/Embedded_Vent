@@ -135,7 +135,7 @@ int main(void)
   }
   printf("[INFO] Commands: 's'=IWDG Hang Test, 'm' or B1=Toggle PA5 Mode\r\n");
 
-  /* USART2 1바이트 수신 인터럽트 시작 ('h': 워치독 테스트, 'm': PA5 모드 전환) */
+  /* USART2 1바이트 수신 인터럽트 시작 ('s': 워치독 테스트, 'm': PA5 모드 전환) */
   (void)HAL_UART_Receive_IT(&huart2, &uart_rx_byte, 1U);
 
   /* ADC1 보정 (실보드 오차 보정, 시뮬레이터 호환을 위해 반환값 무시) */

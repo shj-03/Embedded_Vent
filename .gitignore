@@ -20,3 +20,6 @@ HANDOFF.md
 Project Backups/
 *.pdsbak
 *.workspace
+
+# Local media (videos & raw captures - never push to GitHub)
+local_media/
