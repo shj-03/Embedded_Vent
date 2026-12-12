@@ -6,8 +6,8 @@
 
 ## 1. 시연 동영상
 
-- **YouTube 링크**: `[YouTube 업로드 후 링크 기입]`
-- **공개 방식**: `일부 공개 (Unlisted)` *(전체 공개 시 `공개 (Public)`으로 수정)*
+- **YouTube 링크**: `https://www.youtube.com/watch?v=XoXXUf9VPZE`
+- **공개 방식**: `일부 공개 (Unlisted)`
 
 ---
 
