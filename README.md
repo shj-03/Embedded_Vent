@@ -1,12 +1,12 @@
 # STM32 PWM 제어 시스템 (`Embedded_Vent`)
 
-> **한 줄 요약**: **Nucleo-F103RB (`STM32F103RBT6`)** 기반으로 아날로그 입력을 **1 kHz(TIM3 + ADC1 + DMA1)** 로 샘플링하여 **20 kHz PWM(`TIM1 CH1`)** 듀티를 실시간 제어하고, **USART2(115200 bps)** 모니터링 및 **IWDG** 이상 멈춤 시 자동 리셋 복구를 수행하는 임베디드 제어 시스템입니다.
+> **Nucleo-F103RB (`STM32F103RBT6`)** 기반으로 아날로그 입력을 **1 kHz(TIM3 + ADC1 + DMA1)** 로 샘플링하여 **20 kHz PWM(`TIM1 CH1`)** 듀티를 실시간 제어하고, **USART2(115200 bps)** 모니터링 및 **IWDG** 이상 멈춤 시 자동 리셋 복구를 수행하는 임베디드 제어 시스템입니다.
 
 ---
 
 ## 1. 시연 동영상
 
-- **YouTube 링크**: `https://www.youtube.com/watch?v=XoXXUf9VPZE`
+- **YouTube 링크**: https://youtu.be/XoXXUf9VPZE
 - **공개 방식**: `일부 공개 (Unlisted)`
 
 ---
@@ -91,7 +91,7 @@ flowchart LR
 ## 6. 저장소 구성 및 빌드 방법
 
 ### 주요 파일
-- `Embedded_Vent.ioc`: STM32CubeMX 설정 파일 (사용자 코드는 모두 `USER CODE BEGIN ~ END` 내부 작성)
+- `Embedded_Vent.ioc`: STM32CubeMX 주변장치 및 클럭 설정 파일
 - `Core/Src/`, `Core/Inc/`: 애플리케이션 및 주변장치 초기화 코드 (`main.c`, `adc.c`, `dma.c`, `tim.c`, `usart.c`, `iwdg.c`, `gpio.c`)
 - `New Project.pdsprj`: Proteus 8.17 시뮬레이션 회로 파일 (`OSC Frequency = 8MHz`, `Clock Scale = Off`, `Virtual Terminal = 115200`)
 - `platformio.ini`: VS Code PlatformIO 빌드·업로드 설정 (`-gdwarf-4` 적용)

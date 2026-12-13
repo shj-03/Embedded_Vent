@@ -9,8 +9,9 @@ mx.scratch
 *.launch.bak
 .metadata/
 
-# AI handoff notes (local only)
+# Local workspace files
 HANDOFF.md
+local_media/
 
 # PlatformIO
 .pio/
@@ -20,6 +21,3 @@ HANDOFF.md
 Project Backups/
 *.pdsbak
 *.workspace
-
-# Local media (videos & raw captures - never push to GitHub)
-local_media/

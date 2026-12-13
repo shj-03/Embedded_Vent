@@ -179,7 +179,7 @@ int main(void)
       iwdg_hang_request = 0U;
       printf("[IWDG] Simulating system hang... Expect reset in ~1.0 s\r\n");
 
-      /* 정확한 1주기(~1.0s) 실측을 위해 직전에 1회 refresh 후 PA5 HIGH 고정 + 무한루프 진입 */
+      /* 타임아웃 시작점 정렬을 위해 1회 refresh 후 무한루프 진입 */
       HAL_IWDG_Refresh(&hiwdg);
       __disable_irq();
       HAL_GPIO_WritePin(LD2_GPIO_Port, LD2_Pin, GPIO_PIN_SET);
